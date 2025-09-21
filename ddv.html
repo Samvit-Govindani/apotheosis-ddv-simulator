@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Apotheosis 2.0: Advanced DDV Simulator</title>
+
+  <!-- UI / Fonts -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+  <!-- three.js + GSAP (globals) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" defer></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.9.1/gsap.min.js" defer></script>
+
+  <style>
+    :root { color-scheme: dark; }
+    body { font-family: 'Inter', sans-serif; background:#0c0a09; color:#e0e0e0; }
+    .glass-panel {
+      background: rgba(10,10,10,.6);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(255,255,255,.1);
+      border-radius: .75rem;
+    }
+    #viewer { width: 100%; height: 100%; display:block; }
+    .control-label { color:#67e8f9; font-weight:600; }
+    .stat-value { font-size:1.5rem; font-weight:700; color:#f8fafc; text-shadow:0 0 8px rgba(103,232,249,.7); }
+    .final-score { font-size:3rem; font-weight:800; color:#67e8f9; transition:.4s ease; }
+    input[type="range"]{ -webkit-appearance:none; appearance:none; width:100%; height:8px; background:#334155; border-radius:5px; outline:none; }
+    input[type="range"]::-webkit-slider-thumb{
+      -webkit-appearance:none; appearance:none; width:20px; height:20px; background:#67e8f9; border:2px solid #0f172a; border-radius:50%; cursor:pointer;
+    }
+  </style>
+</head>
+<body class="overflow-hidden">
+  <div id="app" class="h-screen w-screen flex flex-col lg:flex-row p-4 gap-4">
+    <!-- Left -->
+    <aside class="glass-panel w-full lg:w-1/4 flex flex-col p-4 shadow-2xl z-10">
+      <div class="flex items-center border-b border-slate-700 pb-3 mb-4">
+        <svg class="w-8 h-8 text-cyan-300 mr-3" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M5.5 2.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5zM3 8.375c0-.61.324-1.152.821-1.459a2.5 2.5 0 013.358 0A1.99 1.99 0 018 8.375v1.25a2 2 0 01-2 2h-2a2 2 0 01-2-2v-1.25zm11.5 2.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5zM11 12.125c0 .61.324 1.152.821 1.459a2.5 2.5 0 003.358 0A1.99 1.99 0 0016 12.125v-1.25a2 2 0 00-2-2h-2a2 2 0 00-2 2v1.25zM8.375 3c.61 0 1.152-.324 1.459-.821a2.5 2.5 0 000-3.358A1.99 1.99 0 008.375 0h-1.25a2 2 0 00-2 2v2a2 2 0 002 2h1.25zM12.125 17c-.61 0-1.152.324-1.459.821a2.5 2.5 0 000 3.358A1.99 1.99 0 0012.125 20h1.25a2 2 0 002-2v-2a2 2 0 00-2-2h-1.25z" clip-rule="evenodd"/></svg>
+        <h1 class="text-xl font-bold text-white">Apotheosis 2.0</h1>
+      </div>
+
+      <div class="flex-grow overflow-y-auto pr-2 space-y-6">
+        <section>
+          <h2 class="font-semibold text-lg mb-3 text-white">1. DDV Design</h2>
+          <div class="space-y-4">
+            <div>
+              <label for="peg-density" class="control-label">Stealth Coating (PEG Density)</label>
+              <p class="text-xs text-slate-400 mb-2">Evades immune cells. Higher density protects more, may hinder binding.</p>
+              <input type="range" id="peg-density" min="0" max="100" value="60">
+            </div>
+            <div>
+              <label for="ligand-count" class="control-label">Targeting Ligands</label>
+              <p class="text-xs text-slate-400 mb-2">Binds cancer cell receptors (active targeting).</p>
+              <input type="range" id="ligand-count" min="0" max="100" value="70">
+            </div>
+          </div>
+        </section>
+
+        <section>
+          <h2 class="font-semibold text-lg mb-3 text-white">2. Launch Simulation</h2>
+          <p class="text-sm text-slate-400 mb-3">Inject 100 DDVs; they travel in vessels, extravasate, and home to tumor.</p>
+          <button id="launch-btn" class="w-full bg-cyan-600 hover:bg-cyan-700 text-white font-bold py-2 px-4 rounded-md transition duration-300">Launch DDVs</button>
+        </section>
+      </div>
+    </aside>
+
+    <!-- Center -->
+    <section id="viewer-container" class="glass-panel flex-grow relative overflow-hidden">
+      <div id="viewer"></div>
+      <div id="results-overlay" class="absolute inset-0 bg-black/80 flex flex-col items-center justify-center z-20 hidden text-center p-8">
+        <h2 class="text-4xl font-bold text-white mb-4">Mission Debrief</h2>
+        <p class="text-slate-300 mb-6">Drug Delivery Vehicle performance:</p>
+        <div class="flex flex-wrap gap-8 justify-center w-full max-w-3xl mb-8">
+          <div class="min-w-[140px]">
+            <p class="text-cyan-300 text-lg">TUMOR HIT</p>
+            <p id="tumor-hit-stat" class="text-3xl font-bold"></p>
+          </div>
+          <div class="min-w-[140px]">
+            <p class="text-cyan-300 text-lg">IMMUNE EVADED</p>
+            <p id="immune-evaded-stat" class="text-3xl font-bold"></p>
+          </div>
+          <div class="min-w-[140px]">
+            <p class="text-red-400 text-lg">TOXICITY</p>
+            <p id="toxicity-stat" class="text-3xl font-bold"></p>
+          </div>
+        </div>
+        <h3 class="text-2xl text-white mb-2">Efficacy Score</h3>
+        <p id="final-score" class="final-score">0</p>
+        <button id="reset-btn" class="mt-8 bg-cyan-600 hover:bg-cyan-700 text-white font-bold py-3 px-6 rounded-md transition duration-300">Run New Simulation</button>
+      </div>
+    </section>
+
+    <!-- Right -->
+    <aside class="glass-panel w-full lg:w-1/4 flex flex-col p-4 shadow-2xl z-10">
+      <h2 class="text-xl font-bold text-white border-b border-slate-700 pb-3 mb-4">Live Analysis</h2>
+      <div class="flex-grow space-y-4 flex flex-col">
+        <div class="grid grid-cols-2 gap-4 text-center">
+          <div class="bg-black/20 p-3 rounded-lg">
+            <p class="control-label text-sm">DDVs Active</p>
+            <p id="ddv-stat" class="stat-value">0</p>
+          </div>
+          <div class="bg-black/20 p-3 rounded-lg">
+            <p class="control-label text-sm">Tumor Integrity</p>
+            <p id="tumor-health-stat" class="stat-value">100%</p>
+          </div>
+        </div>
+        <div id="log-container" class="bg-black/20 p-3 rounded-lg flex-grow flex flex-col">
+          <h3 class="control-label mb-2">System Log</h3>
+          <div id="log-box" class="flex-grow overflow-y-auto text-xs text-slate-400 space-y-1 pr-2">
+            <p>Awaiting DDV design and launch…</p>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- App Logic (module for safety, but uses global THREE/gsap already loaded) -->
+  <script type="module">
+    // --- Scene & Globals ---
+    let scene, camera, renderer;
+    let vasculature, leakyZone, tumorCells = [], particles = [], immuneCells = [];
+    let simulationRunning = false;
+
+    const stats = { ddvActive: 0, tumorHealth: 100, tumorHit: 0, immuneEvaded: 0, toxicity: 0 };
+
+    // DOM
+    const launchBtn = document.getElementById('launch-btn');
+    const resetBtn  = document.getElementById('reset-btn');
+    const resultsOverlay = document.getElementById('results-overlay');
+    const logBox = document.getElementById('log-box');
+    const ddvStat = document.getElementById('ddv-stat');
+    const tumorHealthStat = document.getElementById('tumor-health-stat');
+
+    // Controls
+    const pegSlider = document.getElementById('peg-density');
+    const ligSlider = document.getElementById('ligand-count');
+
+    // --- Helpers ---
+    function addLog(msg, kind='info'){
+      const p = document.createElement('p');
+      p.textContent = msg;
+      if(kind==='success') p.className='text-cyan-400';
+      if(kind==='warn')    p.className='text-red-400';
+      if(kind==='special') p.className='text-amber-400 font-semibold';
+      logBox.prepend(p);
+      while (logBox.children.length > 32) logBox.removeChild(logBox.lastChild);
+    }
+
+    // --- World Builders ---
+    function createVasculature(){
+      if (vasculature) scene.remove(vasculature);
+      vasculature = new THREE.Group();
+      const mat = new THREE.MeshBasicMaterial({ color: 0xbe123c, transparent:true, opacity:0.18, wireframe:true });
+
+      const mainCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-25, 0, 0), new THREE.Vector3(0, 0, 0), new THREE.Vector3(25, 0, 0)
+      ]);
+      const mainTube = new THREE.Mesh(new THREE.TubeGeometry(mainCurve, 64, 2, 8, false), mat);
+      vasculature.add(mainTube);
+
+      // Leaky loop near tumor
+      const r = 5;
+      const loop = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(15, 0, 0),
+        new THREE.Vector3(20, r, 0),
+        new THREE.Vector3(25, 0, 0),
+        new THREE.Vector3(20,-r, 0),
+        new THREE.Vector3(15, 0, 0)
+      ]);
+      const leaky = new THREE.Mesh(new THREE.TubeGeometry(loop, 64, 0.8, 8, false), mat);
+      vasculature.add(leaky);
+
+      // Zone used for "extravasation"
+      leakyZone = new THREE.Sphere(new THREE.Vector3(20,0,0), r + 1.5);
+
+      scene.add(vasculature);
+      return new THREE.Vector3(20, 0, -1); // tumor position
+    }
+
+    function createTumor(pos){
+      // Clear old tumor
+      tumorCells.forEach(m => m.parent?.remove(m));
+      tumorCells = [];
+
+      const group = new THREE.Group();
+      group.position.copy(pos);
+      for (let i=0;i<24;i++){
+        const geo = new THREE.DodecahedronGeometry(0.55, 0);
+        const mat = new THREE.MeshStandardMaterial({ color:0x86efac, roughness:0.9 });
+        const m = new THREE.Mesh(geo, mat);
+        m.position.set(THREE.MathUtils.randFloat(0, 2.2), THREE.MathUtils.randFloat(-3, 3), THREE.MathUtils.randFloat(-1.2, 1.2));
+        m.userData = { type:'tumor', health:100, state:'healthy' };
+        group.add(m);
+        tumorCells.push(m);
+      }
+      scene.add(group);
+    }
+
+    function createImmuneCell(){
+      const geo = new THREE.SphereGeometry(0.85, 16, 16);
+      const mat = new THREE.MeshStandardMaterial({ color:0xf43f5e, roughness:0.85 });
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(THREE.MathUtils.randFloat(-22, 22), THREE.MathUtils.randFloat(-2, 2), 0);
+      m.userData = { type:'immune', v:new THREE.Vector3((Math.random()<.5?-1:1)*0.06, 0, 0) };
+      scene.add(m);
+      return m;
+    }
+
+    function createParticle(config, xStart){
+      const geo = new THREE.IcosahedronGeometry(0.22, 1);
+      const mat = new THREE.MeshStandardMaterial({
+        color:0x67e8f9,
+        emissive:0x67e8f9,
+        emissiveIntensity:0.9,
+        transparent:true,       // FIX: allow opacity tweens to show
+        opacity:1
+      });
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(xStart, 0, 0);
+      m.userData = {
+        type:'ddv',
+        v: new THREE.Vector3(0.22, 0, 0), // base flow speed
+        state:'in_vessel',                 // in_vessel -> extravasating -> homing -> bound/destroyed/expired
+        life: 540,                         // longer life so more reach tumor
+        config
+      };
+      scene.add(m);
+      return m;
+    }
+
+    function shatterCell(cell){
+      const group = new THREE.Group();
+      cell.getWorldPosition(group.position);
+      for (let i=0;i<20;i++){
+        const g = new THREE.BoxGeometry(0.1,0.1,0.1);
+        const mat = cell.material.clone();
+        const f = new THREE.Mesh(g, mat);
+        group.add(f);
+        gsap.to(f.position, { x:THREE.MathUtils.randFloat(-2,2), y:THREE.MathUtils.randFloat(-2,2), z:THREE.MathUtils.randFloat(-2,2), duration:1.4, ease:"power1.out" });
+        gsap.to(f.scale, { x:0, y:0, z:0, duration:1.4 });
+      }
+      scene.add(group);
+      cell.visible = false;
+    }
+
+    // --- Simulation Updates ---
+    function updateDDVs(){
+      for (const p of particles){
+        if (p.userData.state==='bound' || p.userData.state==='destroyed' || p.userData.state==='expired') continue;
+
+        // life decay
+        p.userData.life--;
+        if (p.userData.life <= 0){
+          p.userData.state='expired';
+          gsap.to(p.scale, { x:0,y:0,z:0, duration:.4, onComplete:()=>scene.remove(p) });
+          continue;
+        }
+
+        if (p.userData.state==='in_vessel'){
+          p.position.add(p.userData.v);
+          // smoother flow wiggle
+          p.position.y += Math.sin(p.position.x*0.3 + p.id)*0.01;
+
+          // FIX: raise extravasation probability while inside the leaky zone
+          if (leakyZone.containsPoint(p.position)){
+            const baseProb = 0.05; // 5% per frame inside zone
+            const ligandBoost = (p.userData.config.ligand/100)*0.05; // up to +5%
+            if (Math.random() < baseProb + ligandBoost){
+              p.userData.state='extravasating';
+              addLog('DDV extravasating to tumor microenvironment.', 'special');
+              gsap.to(p.material, { opacity:0.25, duration:.35, onComplete:()=>{
+                p.userData.state='homing';
+                gsap.to(p.material, { opacity:1, duration:.35 });
+              }});
+            }
+          }
+        } else if (p.userData.state==='homing'){
+          // seek nearest tumor cell
+          let nearest=null, best=Infinity, tmp=new THREE.Vector3();
+          for (const tc of tumorCells){
+            if (tc.userData.state==='destroyed') continue;
+            tc.getWorldPosition(tmp);
+            const d = p.position.distanceTo(tmp);
+            if (d<best){ best=d; nearest=tc; }
+          }
+          if (nearest){
+            nearest.getWorldPosition(tmp);
+            const dir = tmp.sub(p.position).normalize();
+
+            // FIX: faster homing
+            const speed = 0.22 + (p.userData.config.ligand/100)*0.18; // 0.22–0.40
+            p.userData.v.copy(dir).multiplyScalar(speed);
+            p.position.add(p.userData.v);
+
+            // FIX: more forgiving binding distance
+            if (best < 0.9){
+              const bindChance = 0.35 + (p.userData.config.ligand/100)*0.5; // 35%–85%
+              if (Math.random() < bindChance){
+                p.userData.state='bound';
+                stats.tumorHit++;
+                nearest.userData.health -= 50;
+
+                addLog('DDV bound to a tumor cell.', 'success');
+                gsap.to(p.scale, { x:0,y:0,z:0, duration:.25, onComplete:()=>scene.remove(p) });
+
+                if (nearest.userData.health <= 50 && nearest.userData.state==='healthy'){
+                  nearest.userData.state='apoptotic';
+                  gsap.to(nearest.material.color, { r:.6, g:.25, b:.85, duration:.4 });
+                  gsap.to(nearest.scale, { x:1.1,y:1.1,z:1.1, repeat:-1, yoyo:true, duration:.8 });
+                } else if (nearest.userData.health <= 0 && nearest.userData.state!=='destroyed'){
+                  nearest.userData.state='destroyed';
+                  gsap.killTweensOf(nearest.scale);
+                  shatterCell(nearest);
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    function updateImmuneCells(){
+      for (const ic of immuneCells){
+        ic.position.add(ic.userData.v);
+        if (Math.abs(ic.position.x) > 25) ic.userData.v.x *= -1;
+
+        for (const p of particles){
+          if (p.userData.state!=='in_vessel') continue;
+          if (p.position.distanceTo(ic.position) < 1.0){
+            // chance to evade based on PEG
+            const evade = 0.25 + (p.userData.config.peg/100)*0.55; // 25%–80%
+            if (Math.random() > evade){
+              p.userData.state='destroyed';
+              addLog('DDV cleared by immune cell.', 'warn');
+              gsap.to(p.scale, { x:0,y:0,z:0, duration:.25, onComplete:()=>scene.remove(p) });
+            }
+          }
+        }
+      }
+    }
+
+    // --- Run / End ---
+    function launchSimulation(){
+      if (simulationRunning) return;
+      simulationRunning = true;
+
+      // Clear world
+      for (const p of particles) scene.remove(p);
+      for (const i of immuneCells) scene.remove(i);
+      particles = []; immuneCells = [];
+      logBox.innerHTML = '';
+      resultsOverlay.classList.add('hidden');
+
+      // Build world
+      const tumorPos = createVasculature();
+      createTumor(tumorPos);
+      for (let i=0;i<12;i++) immuneCells.push(createImmuneCell());
+
+      const config = {
+        peg: parseInt(pegSlider.value,10),
+        ligand: parseInt(ligSlider.value,10)
+      };
+      addLog(`Synthesizing 100 DDVs • PEG ${config.peg}% • Ligands ${config.ligand}%`, 'special');
+
+      const startX = -24;
+      for (let i=0;i<100;i++){
+        const p = createParticle(config, startX - Math.random()*2); // small spread
+        // add a mild vertical offset to reduce clumping
+        p.position.y = Math.sin(i)*0.4;
+        particles.push(p);
+      }
+
+      // Camera glide
+      gsap.to(camera.position, { x:20, z:16, duration:8, ease:"power1.inOut" });
+      gsap.to(camera.rotation, { y:-Math.PI/8, duration:8 });
+
+      // lock the launch
+      launchBtn.disabled = true;
+    }
+
+    function endSimulation(){
+      simulationRunning = false;
+      launchBtn.disabled = false;
+
+      const destroyedByImmune = particles.filter(p => p.userData.state==='destroyed').length;
+      const expired = particles.filter(p => p.userData.state==='expired').length;
+
+      stats.immuneEvaded = Math.max(0, 100 - destroyedByImmune); // %
+      stats.toxicity = expired;                                   // simplistic: expired = toxicity
+      const efficacy = (stats.tumorHit*2.5) - (stats.toxicity*0.5) + (stats.immuneEvaded*0.1);
+
+      document.getElementById('tumor-hit-stat').textContent = stats.tumorHit;
+      document.getElementById('immune-evaded-stat').textContent = `${stats.immuneEvaded.toFixed(0)}%`;
+      document.getElementById('toxicity-stat').textContent = stats.toxicity;
+      document.getElementById('final-score').textContent = Math.round(efficacy);
+
+      resultsOverlay.classList.remove('hidden');
+    }
+
+    // --- App bootstrap ---
+    function init(){
+      scene = new THREE.Scene();
+      const container = document.getElementById('viewer-container');
+
+      camera = new THREE.PerspectiveCamera(75, container.clientWidth/container.clientHeight, 0.1, 1000);
+      camera.position.set(0,0,30);
+
+      renderer = new THREE.WebGLRenderer({ antialias:true, alpha:true });
+      renderer.setSize(container.clientWidth, container.clientHeight);
+      renderer.setPixelRatio(window.devicePixelRatio);
+      document.getElementById('viewer').appendChild(renderer.domElement);
+
+      scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+      const dir = new THREE.DirectionalLight(0xffffff, 1.1);
+      dir.position.set(5,5,10); scene.add(dir);
+
+      // Events
+      window.addEventListener('resize', ()=>{
+        camera.aspect = container.clientWidth/container.clientHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(container.clientWidth, container.clientHeight);
+      });
+
+      document.getElementById('launch-btn').addEventListener('click', launchSimulation);
+      document.getElementById('reset-btn').addEventListener('click', ()=>{
+        resultsOverlay.classList.add('hidden');
+        launchSimulation();
+      });
+
+      animate();
+    }
+
+    function animate(){
+      requestAnimationFrame(animate);
+
+      if (simulationRunning){
+        updateDDVs();
+        updateImmuneCells();
+
+        // stats
+        const active = particles.filter(p => ['in_vessel','homing'].includes(p.userData.state)).length;
+        stats.ddvActive = active;
+
+        const total = tumorCells.length*100 || 1;
+        const sumHealth = tumorCells.reduce((a,t)=> a + Math.max(0, t.userData.health), 0);
+        stats.tumorHealth = (sumHealth/total)*100;
+
+        ddvStat.textContent = stats.ddvActive;
+        tumorHealthStat.textContent = `${stats.tumorHealth.toFixed(0)}%`;
+
+        // End conditions: no active DDVs or all tumor cells gone
+        const allDestroyed = tumorCells.every(t => t.userData.state==='destroyed');
+        if ((active===0 || allDestroyed) && simulationRunning){
+          endSimulation();
+        }
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    // boot
+    window.addEventListener('load', init);
+  </script>
+</body>
+</html>
